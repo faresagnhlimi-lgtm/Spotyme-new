@@ -92,7 +92,7 @@ jobs:
             echo "::error::ANDROID_KEYSTORE_BASE64 is empty after cleanup."
             exit 1
           fi
-          case \$(('\${#KEYSTORE_B64}' % 4)) in
+          case $((${#KEYSTORE_B64} % 4)) in
             2) KEYSTORE_B64="${KEYSTORE_B64}==" ;;
             3) KEYSTORE_B64="${KEYSTORE_B64}=" ;;
           esac
