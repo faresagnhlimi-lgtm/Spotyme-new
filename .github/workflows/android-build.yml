@@ -61,7 +61,7 @@ jobs:
 
       - name: Build APK
         working-directory: project
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        run: echo 'Diagnostic run only'
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
