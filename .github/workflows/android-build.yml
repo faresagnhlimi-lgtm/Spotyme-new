@@ -86,7 +86,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release-signing.jks
+          # Accept raw base64, line breaks, and a copied KEY=value prefix.
+          KEYSTORE_B64="$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | sed -E 's/^ANDROID_KEYSTORE_BASE64[[:space:]]*=[[:space:]]*//' | tr -d '[:space:]\"' | tr '_-' '/+')"
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is empty after cleanup."
+            exit 1
+          fi
+          case \$(('\${#KEYSTORE_B64}' % 4)) in
+            2) KEYSTORE_B64="${KEYSTORE_B64}==" ;;
+            3) KEYSTORE_B64="${KEYSTORE_B64}=" ;;
+          esac
+          if ! printf '%s' "$KEYSTORE_B64" | base64 --decode > release-signing.jks; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not valid base64. Replace that GitHub Repository Secret with the complete base64 text from the keystore .txt file (not the filename)."
+            exit 1
+          fi
+          if ! keytool -list -keystore release-signing.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "::error::The decoded keystore is invalid or ANDROID_KEYSTORE_PASSWORD does not match it."
+            exit 1
+          fi
           ./gradlew --no-daemon --no-configuration-cache --console=plain --stacktrace assembleRelease
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           UNSIGNED_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*unaligned*' | head -n 1)"
