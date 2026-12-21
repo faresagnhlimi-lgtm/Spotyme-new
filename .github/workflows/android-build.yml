@@ -46,7 +46,7 @@ jobs:
           sed -i '/foojay-resolver-convention/d' settings.gradle.kts
           cat settings.gradle.kts
           # Use a core Material icon available in the project's dependencies.
-          sed -i 's/SystemUpdateAlt/Refresh/g' app/src/main/java/com/example/ui/screens/SettingsScreen.kt
+          sed -n '385,400p' app/src/main/java/com/example/ui/screens/SettingsScreen.kt
 
       - name: Create debug keystore
         working-directory: project
