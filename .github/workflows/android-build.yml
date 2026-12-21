@@ -3,8 +3,10 @@ name: Build Spotyme APK
 on:
   workflow_dispatch:
   push:
+    branches:
+      - firebase-updates-v1
     paths:
-      - 'spotyme.zip'
+      - '.github/patches/firebase.patch.gz.b64'
       - '.github/workflows/android-build.yml'
 
 permissions:
@@ -13,21 +15,44 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: firebase-updates-v1
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Extract project
+      - name: Extract original project
         run: |
           mkdir project
           unzip -q spotyme.zip -d project
           test -f project/gradlew
-          chmod +x project/gradlew
-      - name: Create debug keystore
+
+      - name: Apply Firebase update patch
+        run: |
+          base64 -d .github/patches/firebase.patch.gz.b64 | gzip -d > firebase.patch
+          cd project
+          patch -p1 --forward < ../firebase.patch
+          chmod +x gradlew
+          test -f app/google-services.json
+          grep -q 'firebase.messaging' app/build.gradle.kts
+
+      - name: Configure CI toolchain
+        working-directory: project
+        run: |
+          sed -i '/foojay-resolver-convention/d' settings.gradle.kts
+          # Avoid an unavailable extended Material icon; use a built-in text glyph.
+          sed -i 's/Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)/Text("↻", color = MaterialTheme.colorScheme.primary)/' app/src/main/java/com/example/ui/screens/SettingsScreen.kt
+
+      - name: Create temporary debug keystore
         working-directory: project
         run: |
           keytool -genkeypair -v \
@@ -37,13 +62,46 @@ jobs:
             -keypass android \
             -dname "CN=Android Debug,O=Android,C=US" \
             -keyalg RSA -keysize 2048 -validity 10000
-      - name: Build APK
-        working-directory: project
-        run: ./gradlew --no-daemon assembleDebug
 
-      - name: Upload APK
+      - name: Build debug APK
+        working-directory: project
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Spotyme-debug-apk
+          name: Spotyme-Firebase-debug-apk
           path: project/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Build and sign permanent release APK
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
+        working-directory: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release-signing.jks
+          ./gradlew --no-daemon --stacktrace assembleRelease
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          UNSIGNED_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*unaligned*' | head -n 1)"
+          test -n "$UNSIGNED_APK"
+          "$BUILD_TOOLS/zipalign" -f -v 4 "$UNSIGNED_APK" app/build/outputs/apk/release/Spotyme-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks release-signing.jks \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out app/build/outputs/apk/release/Spotyme-release.apk \
+            app/build/outputs/apk/release/Spotyme-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose app/build/outputs/apk/release/Spotyme-release.apk
+          rm -f release-signing.jks app/build/outputs/apk/release/Spotyme-release-aligned.apk
+
+      - name: Upload signed release APK
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spotyme-Firebase-signed-release-apk
+          path: project/app/build/outputs/apk/release/Spotyme-release.apk
+          if-no-files-found: error
+          retention-days: 90
