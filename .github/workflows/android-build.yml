@@ -12,9 +12,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: spotyme-android-build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -65,7 +70,7 @@ jobs:
 
       - name: Build debug APK
         working-directory: project
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        run: ./gradlew --no-daemon --no-configuration-cache --console=plain --stacktrace assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v5
@@ -82,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release-signing.jks
-          ./gradlew --no-daemon --stacktrace assembleRelease
+          ./gradlew --no-daemon --no-configuration-cache --console=plain --stacktrace assembleRelease
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           UNSIGNED_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*unaligned*' | head -n 1)"
           test -n "$UNSIGNED_APK"
