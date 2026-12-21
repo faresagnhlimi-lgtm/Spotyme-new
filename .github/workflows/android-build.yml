@@ -45,8 +45,8 @@ jobs:
         run: |
           sed -i '/foojay-resolver-convention/d' settings.gradle.kts
           cat settings.gradle.kts
-          # Use a core Material icon available in the project's dependencies.
-          sed -n '385,400p' app/src/main/java/com/example/ui/screens/SettingsScreen.kt
+          # Avoid an unavailable extended Material icon; use a built-in text glyph.
+          sed -i 's/Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)/Text("↻", color = MaterialTheme.colorScheme.primary)/' app/src/main/java/com/example/ui/screens/SettingsScreen.kt
 
       - name: Create debug keystore
         working-directory: project
@@ -61,7 +61,7 @@ jobs:
 
       - name: Build APK
         working-directory: project
-        run: echo 'Diagnostic run only'
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
